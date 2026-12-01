@@ -113,3 +113,9 @@ Formato: fecha · decisión · por qué.
 ## Diseñador de historias: la base es siempre la primera imagen del post
 - **2026-12-01 · `firstImageUrl()` revisa primero el video generado con música y devuelve su imagen de origen (`sourceImage`); recién después busca la primera imagen.**
   - *Por qué:* al ponerle música a un post con varias imágenes, la 1.ª pasa a ser un video en `mediaFiles[0]`; el buscador de "primera imagen no-video" saltaba a la 2.ª imagen y el diseño de la historia (y la historia agendada) salía con la imagen equivocada. Además `refreshBase` descarta respuestas viejas del servidor.
+
+## Instagram: esperar al contenedor padre del carrusel y reintentar media_publish
+- **2026-12-01 · `createCarouselContainer` espera a cada hijo (imagen o video) y al contenedor padre hasta `FINISHED`; `media_publish` pasa por `publishInstagramContainer`, que reintenta ante "Media ID is not available" (código 9007 / subcódigo 2207027).**
+  - *Por qué:* un carrusel con video + 7 imágenes (post 523, Kmarket) agotó los 3 reintentos del agendador con ese error: el contenedor padre seguía `IN_PROGRESS` (en la prueba tardó 2 consultas de 3 s) cuando se publicaba. Reintentar el post completo no sirve si la causa es la espera.
+- **2026-12-01 · Las fechas de agendado se guardan en ISO con zona, nunca con `CURRENT_TIMESTAMP`.**
+  - *Por qué:* el agendador lee `scheduled_at` con `new Date()`; un texto `YYYY-MM-DD HH:MM:SS` (UTC sin zona) se interpreta como hora local, y Contabo está en America/Santiago (-03), 3 h en el futuro. `POST /posts/:id/retry` lo hacía y el reintento "inmediato" tardaba 3 h.

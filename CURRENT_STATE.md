@@ -45,6 +45,14 @@ Actualizado: 2026-11-18 · `main` desplegado en Contabo (commit `97b1391`, PM2 o
 - **Voz clonada local `local:andrea`:** Chatterbox corre en el PC del dueño (RTX 3060), no en Contabo (sin GPU). Contabo la llama por túnel SSH inverso (`127.0.0.1:18765` en Contabo; el 8765 lo usa otro programa). Si el PC o el túnel están caídos, cae a Catalina con aviso. Uso: ejecutar `tools/voz-local/iniciar_voz_local.bat` (abre servidor + túnel; dejar abiertas las ventanas). Entorno en `F:\voces-test\` (venv Python 3.11); referencia de voz `F:\voces-test\voces\andrea.wav`, **no se versiona**. Parámetros: exaggeration 0.45, cfg 0.5, sin exclamaciones, números a palabras.
 - Riesgo: confirmar que Andrea sabe y acepta que su voz se clone y se publique en reels.
 
+## Correcciones 2026-11-21 → 2026-12-01 (en producción, sin prueba del dueño en navegador)
+- **Historias derivadas con la cuenta del post** (`b5538de`): antes salían sin `account_id` y se publicaban en la "Predeterminada" (p. ej. Kmarket). Detalle en `docs/decisions.md`.
+- **Diseñador de historias** (`ce8e5fe`, `storyDesigner.js?v=1.2`): la base es siempre la 1.ª imagen del post (con música saltaba a la 2.ª).
+- **Instagram "Media ID is not available"** (`44d1c4c`): el carrusel no esperaba a sus hijos de imagen ni al contenedor padre antes de `media_publish`. Ahora espera a cada hijo y al padre (FINISHED) y `media_publish` reintenta hasta 8 veces (5 s) ante el error 9007/2207027. Post 523 (Kmarket) se reenvió solo a IG y salió bien.
+- **Botón "Reintentar"** (`POST /posts/:id/retry`): usaba `CURRENT_TIMESTAMP` (UTC sin zona) y el servidor está en hora de Santiago (-03), así que reprogramaba 3 h en el futuro. Ahora guarda ISO con zona.
+- **Meta, lo que la API permite:** sin acceso a archivo ni destacadas; `/{ig}/stories` solo historias vivas (24 h); posts/reels donde etiquetan la cuenta sí (`/{ig}/tags`); menciones en historias solo por DM/webhook y requieren `instagram_manage_messages` con Advanced Access (hoy error #10 en Campiña y Kmarket). Propuesta pendiente de respuesta: sección "Etiquetas de clientes".
+- Facebook no mezcla video con fotos: un post con video primero + imágenes sale en FB solo con el video (IG sí lo publica como carrusel).
+
 ## Novedades 2026-11-05 → 2026-11-18 (ya en producción)
 - **Estudio de Reels 2.0 completo:** Separación total de pista de video (Paso 3) y capa de textos (Paso 4).
 - **14 Tipografías virales para Reels y TikTok:** Archivo Black, Bangers, Titan One, Righteous, Syne, Bebas Neue, Anton, Montserrat, Poppins, Oswald, Playfair Display, Cinzel, Caveat, Lato (TTF locales en `assets/fonts/` + Google Fonts).
@@ -62,6 +70,8 @@ Actualizado: 2026-11-18 · `main` desplegado en Contabo (commit `97b1391`, PM2 o
 5. Completar **dirección** en Marca (La Campiña) para habilitar "Ubicación"; corregir WhatsApp de Agendio (igual al de La Campiña).
 6. Nada de lo nuevo se probó con Gemini real ni en navegador: solo humo con modelo simulado.
 7. Reel Studio 2.2 en el navegador: vista previa liviana, bucle del tramo recortado, limpieza al descargar, botón de voz desde textos, voces Catalina/Lorenzo y "Andrea (clon, tu PC)" con `iniciar_voz_local.bat` encendido (y apagado, para ver el respaldo a Catalina).
+
+8. Carrusel en IG con video + varias imágenes (con música) y botón "Reintentar" en un post con fallo parcial (debe salir en 1–2 min, no 3 h); diseñador de historias con 3 imágenes + música (debe salir la 1.ª).
 
 ## Decisiones abiertas
 - Creador: C8 (esconder botones de diseñar imagen), C11 (panel en pestañas/acordeón), C13 (copiar/abrir Gemini fijos), C14 (pre-escucha de música).

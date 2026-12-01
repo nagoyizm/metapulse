@@ -1322,11 +1322,11 @@ router.post('/posts/:id/retry', (req, res) => {
       UPDATE posts
       SET status = 'scheduled',
           retry_count = 0,
-          scheduled_at = CURRENT_TIMESTAMP,
+          scheduled_at = ?,
           error_message = NULL,
           updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
-    `).run(req.params.id);
+    `).run(new Date().toISOString(), req.params.id); // ISO con zona: CURRENT_TIMESTAMP (UTC sin zona) se leía como hora local de Santiago, 3 h en el futuro
 
     schedulerService.processDuePosts();
     res.json({ success: true, message: 'Reintento programado de inmediato.' });
