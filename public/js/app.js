@@ -655,19 +655,58 @@ async function handleAccountSwitch(opt) {
   }
 }
 
-// Cargar opciones en el Selector de Negocio Global
-async function loadAccountSwitcher() {
+// Muestra de inmediato la última cuenta usada (guardada en el navegador) mientras llega la lista real.
+// Así el selector no queda en "Cargando cuentas..." y las pestañas ya cargan con la cuenta correcta.
+function primeAccountSwitcher() {
+  const select = document.getElementById('global-account-select');
+  if (!select) return false;
+  const id = localStorage.getItem('metapulse_active_account_id');
+  const name = localStorage.getItem('metapulse_active_account_name');
+  if (!id || !name) return false;
+  select.innerHTML = '';
+  const opt = document.createElement('option');
+  opt.value = id;
+  opt.dataset.name = name;
+  opt.textContent = name;
+  select.appendChild(opt);
+  select.value = id;
+  return true;
+}
+
+let accountSwitcherLoading = null;
+let accountSwitcherRetries = 0;
+
+// Cargar opciones en el Selector de Negocio Global (una sola carga a la vez)
+function loadAccountSwitcher() {
+  if (!accountSwitcherLoading) {
+    accountSwitcherLoading = loadAccountSwitcherNow().finally(() => { accountSwitcherLoading = null; });
+  }
+  return accountSwitcherLoading;
+}
+
+async function loadAccountSwitcherNow() {
   const select = document.getElementById('global-account-select');
   if (!select) return;
 
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 12000);
   try {
-    const res = await fetch('/api/meta/accounts');
+    // Sin cuenta guardada en el navegador, usar la activa del servidor (como hacía la pestaña "Hoy")
+    if (!localStorage.getItem('metapulse_active_account_id') && !AppState.config) {
+      try {
+        const st = await (await fetch('/api/status', { signal: ctrl.signal })).json();
+        if (st.success && st.data?.config) AppState.config = st.data.config;
+      } catch (_) {}
+    }
+
+    const res = await fetch('/api/meta/accounts', { signal: ctrl.signal });
     const json = await res.json();
     if (!json.success || !json.data || json.data.length === 0) {
       select.innerHTML = '<option value="">Sin cuentas conectadas</option>';
       window.updateActiveAccountBadges();
       return;
     }
+    accountSwitcherRetries = 0;
 
     const pages = json.data;
     window._cachedMetaPages = pages;
@@ -707,6 +746,16 @@ async function loadAccountSwitcher() {
     };
   } catch (err) {
     console.error('Error cargando selector de cuentas:', err);
+    // Si no hay ninguna cuenta precargada, no dejar "Cargando..." para siempre: avisar y reintentar solo.
+    if (!select.value) {
+      select.innerHTML = '<option value="">No se pudieron cargar las cuentas (reintentando...)</option>';
+    }
+    if (accountSwitcherRetries < 5) {
+      accountSwitcherRetries++;
+      setTimeout(loadAccountSwitcher, 4000 * accountSwitcherRetries);
+    }
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -759,7 +808,18 @@ document.addEventListener('DOMContentLoaded', () => {
     : (localStorage.getItem('metapulse_active_tab') || 'dashboard');
 
   const initialTab = validTabs.includes(savedTab) ? savedTab : 'dashboard';
-  navigateToTab(initialTab);
+
+  // El selector de cuenta se carga siempre al abrir la app, sin depender de la pestaña "Hoy".
+  // Con la cuenta guardada precargada, las pestañas ya parten con la cuenta correcta; si es la
+  // primera vez (sin cuenta guardada), se espera unos segundos a la lista real.
+  const primed = primeAccountSwitcher();
+  const accountsReady = loadAccountSwitcher();
+  (async () => {
+    if (!primed) {
+      await Promise.race([accountsReady, new Promise(r => setTimeout(r, 4000))]);
+    }
+    navigateToTab(initialTab);
+  })();
 
   // Escuchar cambios de hash (soporte botones atrás/adelante del navegador)
   window.addEventListener('hashchange', () => {

@@ -119,3 +119,8 @@ Formato: fecha · decisión · por qué.
   - *Por qué:* un carrusel con video + 7 imágenes (post 523, Kmarket) agotó los 3 reintentos del agendador con ese error: el contenedor padre seguía `IN_PROGRESS` (en la prueba tardó 2 consultas de 3 s) cuando se publicaba. Reintentar el post completo no sirve si la causa es la espera.
 - **2026-12-01 · Las fechas de agendado se guardan en ISO con zona, nunca con `CURRENT_TIMESTAMP`.**
   - *Por qué:* el agendador lee `scheduled_at` con `new Date()`; un texto `YYYY-MM-DD HH:MM:SS` (UTC sin zona) se interpreta como hora local, y Contabo está en America/Santiago (-03), 3 h en el futuro. `POST /posts/:id/retry` lo hacía y el reintento "inmediato" tardaba 3 h.
+
+## Selector de cuenta independiente de la pestaña
+- **2026-12-01 · El selector global de cuenta se carga al iniciar la app (no desde `loadDashboardStatus`), parte con la última cuenta guardada en el navegador y reintenta si Meta no responde.**
+  - *Por qué:* solo la pestaña "Hoy" lo llenaba; al recargar en otra pestaña quedaba en "Cargando cuentas..." y `getActiveAccount()` devolvía null, así que Calendario/Crear cargaban sin cuenta (riesgo de mezclar cuentas). `/api/meta/accounts` consulta a Meta en vivo (~0,5 s) y antes no tenía límite de tiempo ni reintento.
+
