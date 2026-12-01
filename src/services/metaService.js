@@ -673,9 +673,8 @@ class MetaService {
         params: itemParams
       });
       const itemId = itemRes.data.id;
-      if (isVideo) {
-        await this.waitForInstagramContainer(itemId, token, 60, 3000);
-      }
+      // Cada hijo (imagen o video) debe estar FINISHED antes de armar el carrusel
+      await this.waitForInstagramContainer(itemId, token, isVideo ? 60 : 20, isVideo ? 3000 : 2000);
       itemContainerIds.push(itemId);
     }
 
@@ -687,7 +686,34 @@ class MetaService {
         access_token: token
       }
     });
-    return carouselRes.data.id;
+    const carouselId = carouselRes.data.id;
+    // El contenedor padre también se procesa: publicarlo antes de FINISHED da "Media ID is not available"
+    await this.waitForInstagramContainer(carouselId, token, 40, 3000);
+    return carouselId;
+  }
+
+  /**
+   * media_publish con reintentos: Meta a veces responde "Media ID is not available"
+   * (código 9007 / subcódigo 2207027) cuando el contenedor aún no está listo, aunque
+   * el estado ya diga FINISHED. Se espera un poco y se reintenta.
+   */
+  async publishInstagramContainer(igUserId, token, creationId, maxAttempts = 8, intervalMs = 5000) {
+    let lastErr = null;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        return await axios.post(`${this.graphUrl}/${igUserId}/media_publish`, null, {
+          params: { creation_id: creationId, access_token: token }
+        });
+      } catch (err) {
+        lastErr = err;
+        const e = err.response && err.response.data && err.response.data.error;
+        const notReady = e && (e.code === 9007 || e.error_subcode === 2207027 || /Media ID is not available/i.test(e.message || ''));
+        if (!notReady || attempt === maxAttempts) throw err;
+        console.warn(`[MetaService] media_publish: contenedor ${creationId} aún no disponible (intento ${attempt}/${maxAttempts}); reintentando en ${intervalMs / 1000}s...`);
+        await new Promise(r => setTimeout(r, intervalMs));
+      }
+    }
+    throw lastErr;
   }
 
   async createSingleFeedContainer(igUserId, token, mediaUrl, message) {
@@ -751,12 +777,7 @@ class MetaService {
     }
 
     // Publicar el contenedor en Instagram
-    const publishRes = await axios.post(`${this.graphUrl}/${igUserId}/media_publish`, null, {
-      params: {
-        creation_id: creationId,
-        access_token: token
-      }
-    });
+    const publishRes = await this.publishInstagramContainer(igUserId, token, creationId);
 
     return {
       success: true,
