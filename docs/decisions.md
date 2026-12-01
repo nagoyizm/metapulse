@@ -109,3 +109,7 @@ Formato: fecha · decisión · por qué.
 ## Historias derivadas siempre con la cuenta del post
 - **2026-11-21 · Las historias creadas con "compartir también como Historia" heredan la cuenta ya resuelta del post (`finalAccountId`/`finalAccountName`), no la cruda del formulario.**
   - *Por qué:* `POST /posts` resuelve la cuenta (cuerpo → cabecera `x-account-id` → predeterminada) pero pasaba a `createCrossStoryPost` solo la del cuerpo. Con clientes que mandan la cuenta por cabecera (Reel Studio), las historias quedaban sin `account_id` y el agendador las publicaba en "Predeterminada" = `meta_page_id`, que cambia cada vez que se elige otra cuenta en el selector. Una historia de Campiña pudo salir en Kmarket (historias 466 y 467, 2026-11-19 y 2026-11-21). Se repararon a mano las 468–471 que seguían agendadas.
+
+## Diseñador de historias: la base es siempre la primera imagen del post
+- **2026-12-01 · `firstImageUrl()` revisa primero el video generado con música y devuelve su imagen de origen (`sourceImage`); recién después busca la primera imagen.**
+  - *Por qué:* al ponerle música a un post con varias imágenes, la 1.ª pasa a ser un video en `mediaFiles[0]`; el buscador de "primera imagen no-video" saltaba a la 2.ª imagen y el diseño de la historia (y la historia agendada) salía con la imagen equivocada. Además `refreshBase` descarta respuestas viejas del servidor.

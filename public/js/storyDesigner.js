@@ -23,14 +23,16 @@
   let mount = null;
   const $ = (id) => document.getElementById(id);
 
+  // Imagen base de la historia = la PRIMERA del post.
   function firstImageUrl() {
-    const files = (window.ComposerState && window.ComposerState.mediaFiles) || [];
-    const img = files.find(u => !/\.(mp4|mov|webm|m4v)(\?|$)/i.test(u));
-    if (img) return img;
-    // El post es el video generado a partir de una imagen con música: se diseña sobre esa imagen
     const cs = window.ComposerState || {};
-    if (cs.sourceImage && cs.sourceImageVideo && files[0] === cs.sourceImageVideo) return cs.sourceImage;
-    return null;
+    const files = cs.mediaFiles || [];
+    // Si el post empieza por el video generado al ponerle música, la primera imagen es aquella de la que salió.
+    // Debe revisarse ANTES de buscar imágenes: con varias imágenes, el video ocupa el lugar 0 y el buscador
+    // saltaba a la 2.ª imagen del post.
+    if (files.length && cs.sourceImage && cs.sourceImageVideo && files[0] === cs.sourceImageVideo) return cs.sourceImage;
+    // Si no, la primera imagen que haya (si el post empieza con un video subido, se toma la primera imagen que siga)
+    return files.find(u => !/\.(mp4|mov|webm|m4v)(\?|$)/i.test(u)) || null;
   }
 
   async function post(path, body) {
@@ -209,11 +211,13 @@
     renderStage();
   }
 
+  let baseSeq = 0;
   function refreshBase() {
     clearTimeout(baseTimer);
     baseTimer = setTimeout(async () => {
       const url = firstImageUrl();
       state.imageUrl = url;
+      const mySeq = ++baseSeq;
       const noVideo = $('sd-novideo');
       const body = $('sd-body');
       if (!url) {
@@ -226,6 +230,7 @@
       try {
         const caption = state.useHook ? state.hook : '';
         const data = await post('base', { image_url: url, caption });
+        if (mySeq !== baseSeq) return; // llegó una respuesta más nueva: esta ya es vieja
         state.baseUrl = data.url + '?t=' + Date.now();
         $('sd-base').src = state.baseUrl;
       } catch (err) {
