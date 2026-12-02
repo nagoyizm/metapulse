@@ -28,13 +28,91 @@ const VALID_GEMINI_MODELS = [
 ];
 const RETIRED_GEMINI_MODEL = /^gemini-(1\.|2\.)|^gemini-flash-latest$/;
 
+// --- Salud de los modelos de Gemini --------------------------------------------------------
+// El plan gratis limita cada modelo (p. ej. 20 solicitudes/día) y los modelos se saturan a ratos.
+// Se anota qué modelo falló y por qué, para probar primero los que sí responden y no gastar
+// hasta 30 s por intento en uno que ya sabemos caído.
+const modelBlockedUntil = new Map();   // cuota agotada: hasta cuándo no sirve
+const modelRecentFailure = new Map();  // saturado / sin respuesta: última vez que falló
+const MODEL_DEMOTE_MS = 3 * 60 * 1000;
+
+function geminiErrorText(err) {
+  return String((err && err.response && err.response.data && err.response.data.error && err.response.data.error.message) || (err && err.message) || '');
+}
+function isQuotaError(err) {
+  return (err && err.response && err.response.status) === 429 || /exceeded your current quota|RESOURCE_EXHAUSTED|quota exceeded/i.test(geminiErrorText(err));
+}
+function isOverloadError(err) {
+  return (err && err.response && err.response.status) === 503 || /high demand|overloaded|UNAVAILABLE/i.test(geminiErrorText(err));
+}
+function isTimeoutError(err) {
+  return (err && err.code) === 'ECONNABORTED' || /timeout/i.test(geminiErrorText(err));
+}
+function parseRetryDelayMs(err) {
+  const m = /retry in (?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?/i.exec(geminiErrorText(err));
+  if (m && (m[1] || m[2] || m[3])) return ((+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0)) * 1000;
+  const details = (err && err.response && err.response.data && err.response.data.error && err.response.data.error.details) || [];
+  const info = details.find(d => d && d.retryDelay);
+  const s = info ? parseFloat(String(info.retryDelay)) : 0;
+  return s > 0 ? s * 1000 : 0;
+}
+function noteGeminiFailure(model, err) {
+  if (!model || !err) return;
+  if (isQuotaError(err)) {
+    const wait = Math.min(Math.max(parseRetryDelayMs(err) || 5 * 60 * 1000, 5000), 24 * 3600 * 1000);
+    modelBlockedUntil.set(model, Date.now() + wait);
+  } else if (isOverloadError(err) || isTimeoutError(err)) {
+    modelRecentFailure.set(model, Date.now());
+  }
+}
+function noteGeminiSuccess(model) {
+  modelBlockedUntil.delete(model);
+  modelRecentFailure.delete(model);
+}
+function modelPenalty(m, now) {
+  if ((modelBlockedUntil.get(m) || 0) > now) return 2;
+  if (now - (modelRecentFailure.get(m) || 0) < MODEL_DEMOTE_MS) return 1;
+  return 0;
+}
+function fmtWait(ms) {
+  const min = Math.max(Math.ceil(ms / 60000), 1);
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  const r = min % 60;
+  return r ? `${h} h ${r} min` : `${h} h`;
+}
+// Error final en español, sin números de milisegundos
+function geminiFailure(lastErr, models = []) {
+  const now = Date.now();
+  const blocked = models.filter(m => (modelBlockedUntil.get(m) || 0) > now);
+  let out = null;
+  if (models.length && blocked.length === models.length) {
+    const wait = Math.max(...blocked.map(m => modelBlockedUntil.get(m) - now));
+    out = new Error(`Gemini alcanzó el límite gratuito de hoy en todos los modelos; se renueva en ${fmtWait(wait)}. Prueba más tarde.`);
+  } else if (lastErr && (isOverloadError(lastErr) || isTimeoutError(lastErr) || isQuotaError(lastErr))) {
+    out = new Error('Gemini está saturado en este momento (respondió "alta demanda" o no contestó a tiempo)'
+      + (blocked.length ? ` y ${blocked.length} de ${models.length} modelos agotaron su límite gratuito de hoy` : '')
+      + '. Prueba de nuevo en unos minutos.');
+  }
+  if (!out) return lastErr || new Error('No se pudo contactar a Gemini con ningún modelo.');
+  out.geminiUnavailable = true;
+  out.cause = lastErr;
+  return out;
+}
+
 function sanitizeGeminiModels(configuredModel, preferredList = []) {
   const list = [
     ...preferredList,
     configuredModel,
     ...VALID_GEMINI_MODELS
   ].filter(m => m && typeof m === 'string' && !RETIRED_GEMINI_MODEL.test(m));
-  return [...new Set(list)];
+  const unique = [...new Set(list)];
+  // Orden estable: primero los sanos, luego los que fallaron hace poco, al final los sin cuota.
+  const now = Date.now();
+  return unique
+    .map((m, i) => ({ m, i, p: modelPenalty(m, now) }))
+    .sort((a, b) => a.p - b.p || a.i - b.i)
+    .map(x => x.m);
 }
 
 const circuitBreaker = {
@@ -153,14 +231,16 @@ class AIService {
           throw new Error('Respuesta vacía de Gemini');
         }
         const data = JSON.parse(rawJson);
+        noteGeminiSuccess(m);
         return { data, model: m };
       } catch (err) {
         lastError = err;
+        noteGeminiFailure(m, err);
         console.warn(`[generateJSON] Falló llamada con modelo ${m}:`, err.response?.data?.error?.message || err.message);
       }
     }
 
-    throw lastError || new Error('No se pudo generar JSON con ningún modelo de Gemini');
+    throw geminiFailure(lastError, models);
   }
 
   /**
@@ -228,14 +308,16 @@ class AIService {
         clean = clean.trim();
 
         const data = JSON.parse(clean);
+        noteGeminiSuccess(m);
         return { data, model: m };
       } catch (err) {
         lastError = err;
+        noteGeminiFailure(m, err);
         console.warn(`[generateJSONWithImages] Falló llamada con modelo ${m}:`, err.response?.data?.error?.message || err.message);
       }
     }
 
-    throw lastError || new Error('No se pudo generar JSON con ningún modelo de Gemini');
+    throw geminiFailure(lastError, models);
   }
 
   /**
@@ -380,6 +462,7 @@ Debes devolver ÚNICAMENTE un objeto JSON válido con la siguiente estructura ex
         if (actualPart) {
           const parsed = this.parseAIResponse(actualPart, topic);
           circuitBreaker.recordSuccess();
+          noteGeminiSuccess(model);
 
           logAiMetric({
             operation: 'generateWithGemini',
@@ -394,6 +477,7 @@ Debes devolver ÚNICAMENTE un objeto JSON válido con la siguiente estructura ex
         }
       } catch (err) {
         lastError = err;
+        noteGeminiFailure(model, err);
         console.warn(`[Gemini API] Falló intento con modelo ${model}:`, err.response?.data?.error?.message || err.message);
       }
     }
@@ -3054,6 +3138,34 @@ Devuelve ESTRICTAMENTE un JSON con este formato exacto:
    * Genera indicaciones de escena deducidas con razonamiento por pasos para Cabañas La Campiña
    * Admite imagen base local (/uploads/...) o deducción contextual solo con texto
    */
+  /**
+   * Directiva de escena sin IA, solo con lo que el usuario escribió (situación, personas, acción).
+   * Devuelve '' si no escribió nada: sin indicaciones propias no hay nada fiable que armar.
+   */
+  buildLocalSceneDirective({ sceneSituation = '', scenePeople = '', sceneAction = '', sceneHint = '' } = {}) {
+    const clean = v => String(v || '').replace(/\s+/g, ' ').trim().replace(/[.;]+$/, '');
+    const situation = clean(sceneSituation);
+    const people = clean(scenePeople);
+    const action = clean(sceneAction);
+    const hint = clean(sceneHint);
+    if (!situation && !people && !action && !hint) return '';
+
+    const bullets = [];
+    if (situation) bullets.push(`Momento y luz: ${situation}. El cielo, la luz y las sombras deben corresponder a este momento.`);
+    if (people) {
+      bullets.push(/\bsin\s+(personas|gente)\b/i.test(people)
+        ? 'No colocar personas en la escena.'
+        : `Personas: ${people}. Chilenas, de rasgos comunes y sin estereotipos, de espaldas o de perfil, nunca en primer plano, en la cantidad y grupo exactos que se indican.`);
+    }
+    if (action) bullets.push(`Acción: ${action}. Reflejarla de forma natural y cálida, con los elementos que esa acción necesita (por ejemplo mesa, platos o copas si es una comida o brindis).`);
+    if (hint) bullets.push(`Otras indicaciones: ${hint}.`);
+    bullets.push('Colocar personas y objetos solo en zonas libres de la foto (pasto, terraza, camino, banca), nunca delante de puertas o ventanas; sin texto ni logotipos dentro de la imagen.');
+
+    return 'INDICACIONES DE ESCENA DE ESTE POST (tienen prioridad sobre "conservar la foto" solo en lo que se declara aquí):\n'
+      + bullets.map(b => `- ${b}`).join('\n')
+      + '\nTodo lo demás de la foto permanece idéntico.';
+  }
+
   async buildCampinaSceneDirective({
     theme,
     targetDate = '',
@@ -3160,8 +3272,12 @@ Devuelve ESTRICTAMENTE un JSON con esta estructura:
 
       const models = sanitizeGeminiModels(getSetting('ai_model'));
       let lastErr = null;
+      // Tope total: con 4 modelos saturados el usuario esperaba hasta 2 min para ver un error.
+      const deadline = Date.now() + 70000;
 
       for (const m of models) {
+        const remaining = deadline - Date.now();
+        if (remaining < 6000) break;
         try {
           const url = `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${apiKey}`;
           const res = await axios.post(
@@ -3183,7 +3299,7 @@ Devuelve ESTRICTAMENTE un JSON con esta estructura:
                 temperature: 0.7
               }
             },
-            { timeout: 30000 }
+            { timeout: Math.min(30000, remaining) }
           );
 
           const parts = res.data?.candidates?.[0]?.content?.parts || [];
@@ -3195,20 +3311,40 @@ Devuelve ESTRICTAMENTE un JSON con esta estructura:
             if (clean.endsWith('```')) clean = clean.slice(0, -3);
             clean = clean.trim();
             parsed = JSON.parse(clean);
+            noteGeminiSuccess(m);
             break;
           }
         } catch (err) {
           lastErr = err;
+          noteGeminiFailure(m, err);
           console.warn(`[buildCampinaSceneDirective] Falló con modelo ${m}:`, err.response?.data?.error?.message || err.message);
         }
       }
 
       if (!parsed) {
-        throw lastErr || new Error('No se pudo generar la directiva de escena');
+        const failure = geminiFailure(lastErr, models);
+        // Gemini caído o sin cuota: si el usuario ya indicó situación/personas/acción, armar la
+        // directiva solo con eso (sin mirar la foto) en vez de dejarlo sin nada.
+        if (failure.geminiUnavailable) {
+          const local = this.buildLocalSceneDirective({ sceneSituation, scenePeople, sceneAction, sceneHint });
+          if (local) {
+            console.warn('[buildCampinaSceneDirective] Gemini no disponible; se usa directiva local con las indicaciones del usuario.');
+            return { spaceType: '', audienceFocus: '', reasoning: [], sceneDirective: local, photoSummary: '', fallback: true, fallbackReason: failure.message };
+          }
+        }
+        throw failure;
       }
     } else {
-      const result = await this.generateJSON({ prompt, temperature: 0.7 });
-      parsed = result.data;
+      try {
+        const result = await this.generateJSON({ prompt, temperature: 0.7 });
+        parsed = result.data;
+      } catch (err) {
+        if (!err.geminiUnavailable) throw err;
+        const local = this.buildLocalSceneDirective({ sceneSituation, scenePeople, sceneAction, sceneHint });
+        if (!local) throw err;
+        console.warn('[buildCampinaSceneDirective] Gemini no disponible; se usa directiva local con las indicaciones del usuario.');
+        return { spaceType: '', audienceFocus: '', reasoning: [], sceneDirective: local, photoSummary: '', fallback: true, fallbackReason: err.message };
+      }
     }
 
     if (!parsed || typeof parsed.sceneDirective !== 'string' || !parsed.sceneDirective.trim()) {

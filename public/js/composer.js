@@ -5313,27 +5313,34 @@ REGLAS:
 
       const d = json.data;
       setInputValue('pip-scene-prompt', d.sceneDirective || '');
-      if (typeof showPipPhotoSummary === 'function') {
-        showPipPhotoSummary(d.photoSummary);
-      }
-      const reasoningList = document.getElementById('pip-reasoning-list');
-      if (reasoningList && Array.isArray(d.reasoning)) {
-        reasoningList.innerHTML = '';
-        d.reasoning.forEach(r => {
-          const li = document.createElement('li');
-          li.textContent = r;
-          reasoningList.appendChild(li);
-        });
-      }
-      const sceneMeta = document.getElementById('pip-scene-meta');
-      if (sceneMeta && (d.spaceType || d.audienceFocus)) {
-        sceneMeta.textContent = 'Espacio: ' + (d.spaceType || '') + ' · Enfoque: ' + (d.audienceFocus || '');
-        sceneMeta.style.display = 'inline-block';
+      // Si Gemini no respondió, la escena se armó solo con lo escrito: no pisar el resumen/razonamiento anteriores
+      if (!d.fallback) {
+        if (typeof showPipPhotoSummary === 'function') {
+          showPipPhotoSummary(d.photoSummary);
+        }
+        const reasoningList = document.getElementById('pip-reasoning-list');
+        if (reasoningList && Array.isArray(d.reasoning)) {
+          reasoningList.innerHTML = '';
+          d.reasoning.forEach(r => {
+            const li = document.createElement('li');
+            li.textContent = r;
+            reasoningList.appendChild(li);
+          });
+        }
+        const sceneMeta = document.getElementById('pip-scene-meta');
+        if (sceneMeta && (d.spaceType || d.audienceFocus)) {
+          sceneMeta.textContent = 'Espacio: ' + (d.spaceType || '') + ' · Enfoque: ' + (d.audienceFocus || '');
+          sceneMeta.style.display = 'inline-block';
+        }
       }
 
       window._pipFullPromptEditedManually = false;
       await callPipComposePrompt();
-      showToast('Escena y prompt actualizados con tus indicaciones', 'success');
+      if (d.fallback) {
+        showToast('Gemini no respondió: armé la escena solo con tus indicaciones, sin analizar la foto. ' + (d.fallbackReason || ''), 'warning');
+      } else {
+        showToast('Escena y prompt actualizados con tus indicaciones', 'success');
+      }
     } catch (err) {
       console.error('[Composer] Error actualizando escena:', err);
       showToast('No se pudo actualizar la escena: ' + (err.message || 'Error del servidor'), 'error');

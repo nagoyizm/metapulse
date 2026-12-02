@@ -2654,6 +2654,7 @@ router.post('/ai/campina-prepare-post', async (req, res) => {
     let scene = null;
     if (sceneRes.status === 'fulfilled' && sceneRes.value) {
       scene = sceneRes.value;
+      if (scene.fallback) warnings.push('Escena armada solo con tus indicaciones (sin analizar la foto): ' + (scene.fallbackReason || 'Gemini no respondió'));
     } else {
       warnings.push(sceneRes.reason?.message || 'Error al generar directiva de escena');
     }

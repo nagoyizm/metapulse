@@ -124,3 +124,9 @@ Formato: fecha · decisión · por qué.
 - **2026-12-01 · El selector global de cuenta se carga al iniciar la app (no desde `loadDashboardStatus`), parte con la última cuenta guardada en el navegador y reintenta si Meta no responde.**
   - *Por qué:* solo la pestaña "Hoy" lo llenaba; al recargar en otra pestaña quedaba en "Cargando cuentas..." y `getActiveAccount()` devolvía null, así que Calendario/Crear cargaban sin cuenta (riesgo de mezclar cuentas). `/api/meta/accounts` consulta a Meta en vivo (~0,5 s) y antes no tenía límite de tiempo ni reintento.
 
+## Gemini: orden de modelos según su salud y respaldo local de la escena
+- **2026-12-02 · `sanitizeGeminiModels` ordena los modelos por salud: primero los sanos, luego los que fallaron hace < 3 min (saturación/timeout) y al final los con cuota agotada hasta que renueve (se lee del 429: "retry in Xh").**
+  - *Por qué:* con la clave gratis cada modelo tiene tope diario (20/día) y a ratos todos responden "alta demanda"; la fila fija gastaba hasta 30 s por modelo caído en cada clic y terminaba mostrando "timeout of 30000ms exceeded". Los errores finales ahora son en español (`geminiFailure`).
+- **2026-12-02 · Si Gemini no está disponible, `buildCampinaSceneDirective` arma la directiva solo con situación/personas/acción escritas por el usuario (`fallback: true`) y lo avisa; sin indicaciones escritas no inventa nada.**
+  - *Por qué:* "Actualizar escena" es justo el caso en que el usuario ya dijo qué quiere; dejarlo sin resultado por una caída de Google no aporta. La escena local no analiza la foto, así que no reemplaza el resumen ni el razonamiento anteriores.
+
