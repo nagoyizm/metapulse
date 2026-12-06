@@ -130,3 +130,7 @@ Formato: fecha · decisión · por qué.
 - **2026-12-02 · Si Gemini no está disponible, `buildCampinaSceneDirective` arma la directiva solo con situación/personas/acción escritas por el usuario (`fallback: true`) y lo avisa; sin indicaciones escritas no inventa nada.**
   - *Por qué:* "Actualizar escena" es justo el caso en que el usuario ya dijo qué quiere; dejarlo sin resultado por una caída de Google no aporta. La escena local no analiza la foto, así que no reemplaza el resumen ni el razonamiento anteriores.
 
+## Estampar Logo disponible en todas las cuentas del creador
+- **2026-12-05 · El botón "Estampar Logo" vive también en la barra general de "Archivos Multimedia" (`btn-stamp-logo-media`), no solo en el panel de La Campiña.**
+  - *Por qué:* el 2026-10-17 (`c82e00b`) se movió dentro de "Imagen del post", que `updateBaseImageVisibility`/`composer.js` solo muestra para La Campiña; Kmarket y Agendio perdieron el acceso sin aviso. Cualquier panel o botón específico de una marca debe tener su equivalente general si la función aplica a todas.
+

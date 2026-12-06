@@ -592,6 +592,7 @@ document.addEventListener('DOMContentLoaded', () => {
     setElementDisplay('btn-kmarket-designer-trigger', (hasMedia && isKmarket) ? 'inline-flex' : 'none');
     setElementDisplay('btn-create-ad-poster', (hasMedia && !isCampina && !isKmarket && !isAgendio) ? 'inline-flex' : 'none');
     setElementDisplay('btn-watermark-overlay', 'inline-flex');
+    setElementDisplay('btn-stamp-logo-media', 'inline-flex');
   }
 
   function buildDirectAiImagePayload(finalPrompt, baseImageUrl, format) {
