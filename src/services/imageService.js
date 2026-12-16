@@ -16,6 +16,33 @@ class ImageService {
   }
 
   /**
+   * Meta (sobre todo Instagram) solo acepta bien JPEG/PNG: una imagen WebP, AVIF, HEIC, TIFF o BMP
+   * falla con "Only photo or video can be accepted as media type" / "Missing or invalid image file".
+   * Si la imagen local es de otro formato, devuelve la ruta pública (/uploads/processed/...) de una copia JPEG;
+   * si ya es compatible, remota o no existe, devuelve la misma URL sin tocar nada.
+   */
+  async ensureMetaImageFormat(mediaUrl) {
+    if (typeof mediaUrl !== 'string' || !mediaUrl || /^https?:\/\//i.test(mediaUrl)) return mediaUrl;
+    const clean = mediaUrl.split('?')[0].split('#')[0];
+    if (!/\.(webp|avif|heic|heif|tiff?|bmp)$/i.test(clean)) return mediaUrl;
+
+    const rel = clean.replace(/^\/+/, '');
+    const abs = path.resolve(path.join(__dirname, '../../', rel));
+    if (!abs.startsWith(path.resolve(this.uploadsDir) + path.sep) || !fs.existsSync(abs)) return mediaUrl;
+
+    const outName = `meta_${path.basename(abs, path.extname(abs))}.jpg`;
+    const outPath = path.join(this.processedDir, outName);
+    if (!fs.existsSync(outPath)) {
+      await sharp(abs)
+        .rotate()
+        .flatten({ background: '#ffffff' })
+        .jpeg({ quality: 92, mozjpeg: true })
+        .toFile(outPath);
+    }
+    return `/uploads/processed/${outName}`;
+  }
+
+  /**
    * Obtiene metadatos de una imagen (ancho, alto, formato, peso)
    */
   async getImageMetadata(inputPath) {
@@ -266,11 +293,13 @@ class ImageService {
 
     const meta = await sharp(inputBuffer).metadata();
     if (meta.width === storyWidth && meta.height === storyHeight) {
-      if (typeof inputImagePath === 'string' && inputImagePath.includes('/uploads/processed/story_')) {
+      if (typeof inputImagePath === 'string' && inputImagePath.replace(/\\/g, '/').includes('/uploads/processed/story_')) {
         return {
           outputPath: inputImagePath,
           filename: path.basename(inputImagePath),
-          relativeUrl: inputImagePath.startsWith('/') ? inputImagePath : `/uploads/processed/${path.basename(inputImagePath)}`
+          // Siempre ruta pública relativa: si llega una ruta absoluta del disco (/var/www/...), devolverla
+          // tal cual rompe la URL que Meta descarga (404) en los reintentos del agendador.
+          relativeUrl: `/uploads/processed/${path.basename(inputImagePath)}`
         };
       }
     }

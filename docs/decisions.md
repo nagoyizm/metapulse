@@ -134,3 +134,8 @@ Formato: fecha · decisión · por qué.
 - **2026-12-05 · El botón "Estampar Logo" vive también en la barra general de "Archivos Multimedia" (`btn-stamp-logo-media`), no solo en el panel de La Campiña.**
   - *Por qué:* el 2026-10-17 (`c82e00b`) se movió dentro de "Imagen del post", que `updateBaseImageVisibility`/`composer.js` solo muestra para La Campiña; Kmarket y Agendio perdieron el acceso sin aviso. Cualquier panel o botón específico de una marca debe tener su equivalente general si la función aplica a todas.
 
+## Caddy atado a la IP pública y conversión a JPEG antes de publicar
+- **2026-12-16 · Los sitios públicos de Caddy llevan `bind 37.60.235.111` y el servicio se reinicia solo (`Restart=on-failure`).**
+  - *Por qué:* `tailscale serve` toma el 443 en la IP de Tailscale; un Caddy sin `bind` pide el 443 en `0.0.0.0` y falla con "address already in use", dejando a Meta sin poder bajar imágenes (todas las publicaciones con medios fallan). Un fallo de arranque no debe dejar el servicio muerto días.
+- **2026-12-16 · El agendador convierte a JPEG cualquier imagen local WebP/AVIF/HEIC/TIFF/BMP antes de publicar (no en la subida).**
+  - *Por qué:* Instagram solo garantiza JPEG (y FB no lista WebP); el original se conserva para el resto de la app y la copia `meta_*.jpg` queda en `/uploads/processed/`. PNG y JPG no se tocan.

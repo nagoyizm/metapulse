@@ -157,6 +157,22 @@ class SchedulerService {
     let errorMessage = '';
 
     try {
+      // Meta rechaza imágenes WebP/AVIF/HEIC/TIFF/BMP: se publican como JPEG (la copia se guarda en el post)
+      try {
+        let converted = false;
+        for (let i = 0; i < mediaUrls.length; i++) {
+          const jpg = await imageService.ensureMetaImageFormat(mediaUrls[i]);
+          if (jpg && jpg !== mediaUrls[i]) {
+            console.log(`[Scheduler] 🖼️ Post #${post.id}: imagen ${mediaUrls[i]} convertida a JPEG para Meta (${jpg})`);
+            mediaUrls[i] = jpg;
+            converted = true;
+          }
+        }
+        if (converted) db.prepare('UPDATE posts SET media_urls = ? WHERE id = ?').run(JSON.stringify(mediaUrls), post.id);
+      } catch (fmtErr) {
+        console.warn('[Scheduler] No se pudo convertir una imagen a JPEG:', fmtErr.message);
+      }
+
       // Asegurar que si el post es de tipo 'story', su medio esté adaptado a 1080x1920 9:16 sin recortar bordes
       if (post.post_type === 'story' && mediaUrls.length > 0) {
         try {
